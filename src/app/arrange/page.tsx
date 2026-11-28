@@ -80,7 +80,11 @@ export default async function ArrangeMeetingPage({ searchParams }: { searchParam
 
           </div>
 
-          <BookingForm defaults={defaults} />
+          <div className="mb-5 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700" role="note">
+  <strong>Public meeting schedule</strong>
+  <p className="mt-1">Your meeting title, display name, department, date, time and agenda will be visible to anyone on the public website and downloadable timetable. Do not include confidential information or personal contact details.</p>
+</div>
+<BookingForm defaults={defaults} />
 
         </div>
 

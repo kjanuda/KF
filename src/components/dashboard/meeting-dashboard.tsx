@@ -1,10 +1,10 @@
-﻿"use client";
+"use client";
 import KFBrandImage from "next/image";
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { arrangeHref } from "@/lib/booking-navigation";
-import { ArrowUpRight, CalendarDays, CalendarPlus, CalendarCheck, ChevronLeft, ChevronRight, Clock3, DoorOpen, LayoutGrid, LogIn, LogOut, MapPin, Users, X, RefreshCw } from "lucide-react";
+import { ArrowUpRight, CalendarDays, CalendarPlus, CalendarCheck, ChevronLeft, ChevronRight, Clock3, DoorOpen, LayoutGrid, LogIn, LogOut, MapPin, Users, RefreshCw } from "lucide-react";
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
@@ -15,6 +15,9 @@ import { useLiveCalendar } from "@/hooks/use-live-calendar";
 import { logoutAction } from "@/actions/auth-actions";
 import type { Meeting } from "@/types/meeting";
 import s from "./meeting-dashboard.module.css";
+import { PublicMeetingDialog, DailyScheduleDownload } from "./public-schedule-tools";
+import { usePublicSchedule, calendarReservations } from "@/hooks/use-public-schedule";
+import type { ScheduleRange } from "@/lib/public-schedule";
 
 const zone = "Asia/Colombo";
 const time = (value: string | Date) => new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: zone }).format((typeof value === "string" ? new Date(value) : value));
@@ -31,6 +34,10 @@ const nav = [
 export default function MeetingDashboard({ userName, userEmail, isLoggedIn }: { userName: string; userEmail: string; isLoggedIn: boolean }) {
   const [now, setNow] = useState(() => new Date());
   const [selected, setSelected] = useState<Meeting | null>(null);
+  // MEETSPACE_PUBLIC_DETAILS_V1
+  const [publicRange, setPublicRange] = useState<ScheduleRange | null>(null);
+  const [reportDay, setReportDay] = useState("");
+  const publicMeetings = usePublicSchedule(publicRange);
   const [activeNav, setActiveNav] = useState("#overview");
   const [dateOffset, setDateOffset] = useState(0);
   const [upcoming, setUpcoming] = useState<Meeting[]>([]);
@@ -179,9 +186,13 @@ export default function MeetingDashboard({ userName, userEmail, isLoggedIn }: { 
   const visibleStatus = "visibleRoomStatus" in live ? (live.visibleRoomStatus as Record<string, string> | undefined)?.["room-01"] : undefined;
   const visibleKnown = !loading && !error && (visibleStatus === undefined ? todayKnown : visibleStatus === "connected");
   const days = Array.from({ length: 7 }, (_, i) => addDays(new Date(`${today}T12:00:00`), dateOffset + i));
-  const events = (loading || error ? [] : meetings).filter((item) => item.roomId === "room-01").map((item) => ({ id: item.id, title: "Reserved", start: item.start, end: item.end, backgroundColor: "#414145", borderColor: "#414145" }));
+  const calendarRows = loading || error || !visibleKnown ? [] : calendarReservations(
+    meetings.filter((item) => item.roomId === "room-01"), publicMeetings
+  );
+  const events = calendarRows.map((item) => ({ id: item.id, title: "Reserved", start: item.start, end: item.end, backgroundColor: "#414145", borderColor: "#414145" }));
 
   function jumpTo(date: string) {
+    setReportDay(date);
     calendarRef.current?.getApi().gotoDate(date);
     setActiveNav("#schedule");
     document.getElementById("schedule")?.scrollIntoView({ behavior: "smooth" });
@@ -271,8 +282,9 @@ export default function MeetingDashboard({ userName, userEmail, isLoggedIn }: { 
 
           <section className={s.section} id="schedule" aria-labelledby="schedule-heading">
             <div className={s.sectionHead}><div><p className={s.eyebrow}>ROOM CALENDAR</p><h2 id="schedule-heading">Meeting schedule</h2></div><span className={s.sync}><RefreshCw size={14}/> 30s sync</span></div>
+            <DailyScheduleDownload key={reportDay || colomboToday} suggestedDay={reportDay || colomboToday} />
             <div className={s.calendarCard}>
-              <div className={s.calendarNote}>{loading ? "Loading live schedule…" : error ? "Calendar connection failed." : !visibleKnown ? "Calendar availability is unknown. Empty slots may not be free." : "Reserved time blocks only. Availability is checked again when booking."}<br/>Click an empty time slot to arrange a meeting. Calendar grid uses your device time zone; booking times are Sri Lanka time.</div>
+              <div className={s.calendarNote}>{loading ? "Loading live schedule…" : error ? "Calendar connection failed." : !visibleKnown ? "Calendar availability is unknown. Empty slots may not be free." : "Click a reserved meeting to view its details. Availability is checked again when booking."}<br/>Click an empty time slot to arrange a meeting. Calendar grid uses your device time zone; booking times are Sri Lanka time.</div>
               <div className={s.calendarScroll}><div className={s.calendarInner}>
                 <FullCalendar
                   dateClick={(info) => {
@@ -296,9 +308,9 @@ export default function MeetingDashboard({ userName, userEmail, isLoggedIn }: { 
                     }
                     window.location.assign(arrangeHref({ date, startTime, endTime }));
                   }}
-                  ref={calendarRef} plugins={[dayGridPlugin,timeGridPlugin,interactionPlugin]} initialView="timeGridWeek" firstDay={1} timeZone="local" headerToolbar={{left:"prev,next today",center:"title",right:"dayGridMonth,timeGridWeek,timeGridDay"}} buttonText={{today:"Today",month:"Month",week:"Week",day:"Day"}} events={events} datesSet={(info) => { setSelected(null); const range = { start: info.start.toISOString(), end: info.end.toISOString() }; setRange((old) => old?.start === range.start && old?.end === range.end ? old : range); }} slotMinTime="08:00:00" slotMaxTime="18:00:00" slotDuration="00:30:00" allDaySlot={false} nowIndicator={true} editable={false} height="auto" eventClick={(info) => setSelected(meetings.find((item) => item.id === info.event.id) ?? null)}/>
+                  ref={calendarRef} plugins={[dayGridPlugin,timeGridPlugin,interactionPlugin]} initialView="timeGridWeek" firstDay={1} timeZone="local" headerToolbar={{left:"prev,next today",center:"title",right:"dayGridMonth,timeGridWeek,timeGridDay"}} buttonText={{today:"Today",month:"Month",week:"Week",day:"Day"}} events={events} datesSet={(info) => { setSelected(null); const range = { start: info.start.toISOString(), end: info.end.toISOString() }; setRange((old) => old?.start === range.start && old?.end === range.end ? old : range); setPublicRange((old) => old?.start === range.start && old?.end === range.end ? old : range); setReportDay(format(info.view.calendar.getDate(), "yyyy-MM-dd")); }} slotMinTime="08:00:00" slotMaxTime="18:00:00" slotDuration="00:30:00" allDaySlot={false} nowIndicator={true} editable={false} height="auto" eventClick={(info) => setSelected(calendarRows.find((item) => item.id === info.event.id) ?? null)}/>
               </div></div>
-              {selected && <div className={s.details}><div><strong>Reserved · Main Meeting Room</strong><p>{longDate(selected.start)} · {time(selected.start)} – {time(selected.end)} (Sri Lanka)</p><small>Meeting details are private.</small></div><button type="button" onClick={() => setSelected(null)} aria-label="Close reservation details"><X size={20}/></button></div>}
+              {selected && <PublicMeetingDialog key={`${selected.id}/${selected.start}/${selected.end}`} selection={selected} onClose={() => setSelected(null)} />}
             </div>
           </section>
           <footer className={s.footer}>MeetSpace · Shared room scheduling</footer>
@@ -316,7 +328,7 @@ export default function MeetingDashboard({ userName, userEmail, isLoggedIn }: { 
             {upcomingState !== "ready" ? <p className={s.hint}>{upcomingState === "loading" ? "Loading reservations…" : "Unable to load reservations."}</p> : future.length === 0 ? <div className={s.sideEmpty}><CalendarDays size={22}/><p>No upcoming busy slots reported.</p></div> : <div className={s.upcoming}>{future.slice(0,5).map((item,i) => <button type="button" className={s.upcomingItem} key={item.id} onClick={() => jumpTo(dayKey(new Date(item.start)))}><span className={s.upcomingIcon} data-tone={i%2 ? "mint" : "lavender"}><CalendarDays size={18}/></span><span><strong>Reserved</strong><small>{longDate(item.start)}</small><small>{time(item.start)} – {time(item.end)}</small></span><ChevronRight size={15}/></button>)}</div>}
           </section>
           <section className={s.sideSection}><h2>Quick actions</h2><Link href="/arrange" className={s.quick}><CalendarPlus size={18}/><span>Arrange meeting</span><ArrowUpRight size={15}/></Link>{hasMyBookings && <Link href="/my-bookings" className={s.quick}><CalendarCheck size={18}/><span>My bookings</span><ArrowUpRight size={15}/></Link>}</section>
-          <div className={s.sideNote}><span className={s.statusDot} data-status={todayKnown ? "Available" : "Unavailable"}/><div><strong>{todayKnown ? "Calendar connected" : "Calendar status unknown"}</strong><p>Private details stay hidden from the public schedule.</p></div></div>
+          <div className={s.sideNote}><span className={s.statusDot} data-status={todayKnown ? "Available" : "Unavailable"}/><div><strong>{todayKnown ? "Calendar connected" : "Calendar status unknown"}</strong><p>Meeting details and daily timetables are public; account email addresses stay hidden.</p></div></div>
         </aside>
       </div>
     </div>
